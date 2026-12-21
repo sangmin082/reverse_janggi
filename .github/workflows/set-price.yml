@@ -1,0 +1,38 @@
+name: Set price
+
+# Actions 탭에서 Run workflow → 가격 입력("free" 또는 원화 금액). 심사 없이 바로 적용된다.
+on:
+  workflow_dispatch:
+    inputs:
+      price:
+        description: '"free" 또는 원화 금액 (예: 2200)'
+        required: true
+        default: free
+
+jobs:
+  set-price:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write API key
+        run: |
+          [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] \
+            || { echo "::error::ASC 시크릿이 없습니다 — docs/RELEASE.md"; exit 1; }
+          key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key_path"
+          echo "ASC_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+      - name: Set price
+        env:
+          PRICE: ${{ inputs.price }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+          bundle_id=$(sed -n 's/^app_identifier("\(.*\)")$/\1/p' fastlane/Appfile)
+          "$RUNNER_TEMP/venv/bin/python" scripts/asc_price.py --bundle-id "$bundle_id" --price "$PRICE"
